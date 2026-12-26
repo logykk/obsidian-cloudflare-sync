@@ -18,16 +18,16 @@ It focuses on a short setup flow and one clear status panel instead of exposing 
 
 ## Requirements
 
-The plug-in connects to the Cloudflare Worker backend included in [`scripts/worker/`](scripts/worker/README.md). Deploy that Worker to your Cloudflare account and configure its HTTPS address in the plug-in.
+The plug-in connects to the Cloudflare Worker backend included in [`worker/`](worker/README.md). Deploy that Worker to your Cloudflare account and configure its HTTPS address in the plug-in.
 
 You need the deployed Worker URL, its Basic authentication username and password, a lowercase Vault name, and an encryption password. Use the same Vault name and encryption password on each device.
 
 ## Deploy the Worker backend
 
-The complete Worker, Durable Object, and R2 backend is included in this repository under [`scripts/worker/`](scripts/worker/README.md).
+The complete Worker, Durable Object, and R2 backend is included in this repository under [`worker/`](worker/README.md).
 
 ```sh
-cd scripts/worker
+cd worker
 npm install
 npx wrangler login
 npx wrangler r2 bucket create cloudflare-sync-notes
@@ -35,7 +35,7 @@ npx wrangler secret put SYNC_PASSWORD
 npm run deploy
 ```
 
-Wrangler prints the Worker URL. Use that URL, the username `sync`, the password stored in `SYNC_PASSWORD`, and a Vault name and encryption password in the plug-in connection form. See [`scripts/worker/README.md`](scripts/worker/README.md) for configuration details, local development, and the full deployment reference.
+Wrangler prints the Worker URL. Use that URL, the username `sync`, the password stored in `SYNC_PASSWORD`, and a Vault name and encryption password in the plug-in connection form. See [`worker/README.md`](worker/README.md) for configuration details, local development, and the full deployment reference.
 
 ## Install
 
@@ -58,7 +58,7 @@ npm test
 npm run build
 ```
 
-`npm run build` produces `main.js` in the repository root. The standalone Worker has its own package and lockfile under `scripts/worker/`. Keeping it in `scripts/` tells Obsidian's automated review to scan only the plug-in source.
+`npm run build` produces `main.js` in the repository root. The Worker has its own package and lockfile under `worker/`.
 
 ## Security and limitations
 
