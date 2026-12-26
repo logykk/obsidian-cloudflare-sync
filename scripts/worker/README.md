@@ -22,7 +22,7 @@ R2 has a usage-based subscription. The Standard storage free allowance is normal
 
 ## Deploy
 
-Run the following commands from this `worker/` directory.
+Run the following commands from this `scripts/worker/` directory.
 
 1. Install the Worker dependencies.
 
@@ -91,7 +91,7 @@ The Worker creates the Vault database automatically when the plug-in first conne
 
 ## Local development
 
-Create a `worker/.dev.vars` file for local development. It is ignored by Git.
+Create a `scripts/worker/.dev.vars` file for local development. It is ignored by Git.
 
 ```dotenv
 SYNC_PASSWORD=local-development-password
