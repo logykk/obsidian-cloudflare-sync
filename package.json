@@ -8,7 +8,13 @@
         "dev": "node esbuild.config.mjs --watch",
         "build": "node esbuild.config.mjs --production",
         "check": "tsc --noEmit",
-        "test": "vitest run"
+        "test": "vitest run",
+        "worker:dev": "npm --prefix worker run dev",
+        "worker:build": "npm --prefix worker run build",
+        "worker:check": "npm --prefix worker run check",
+        "worker:test": "npm --prefix worker run test",
+        "worker:test:integration": "npm --prefix worker run test:integration",
+        "worker:deploy": "npm --prefix worker run deploy"
     },
     "devDependencies": {
         "@types/node": "24.10.13",

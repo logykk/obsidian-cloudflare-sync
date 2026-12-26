@@ -1,0 +1,47 @@
+{
+    "$schema": "./node_modules/wrangler/config-schema.json",
+    "name": "cloudflare-sync-worker",
+    "main": "src/index.ts",
+    "compatibility_date": "2026-12-25",
+    "compatibility_flags": ["nodejs_compat"],
+    "upload_source_maps": true,
+    "workers_dev": true,
+    "vars": {
+        "SYNC_USERNAME": "sync",
+        "ALLOWED_ORIGINS": "app://obsidian.md,capacitor://localhost,http://localhost,https://localhost",
+    },
+    "secrets": {
+        "required": ["SYNC_PASSWORD"],
+    },
+    "durable_objects": {
+        "bindings": [
+            {
+                "name": "VAULT",
+                "class_name": "VaultDatabase",
+            },
+        ],
+    },
+    "migrations": [
+        {
+            "tag": "v1",
+            "new_sqlite_classes": ["VaultDatabase"],
+        },
+    ],
+    "r2_buckets": [
+        {
+            "binding": "NOTES",
+            "bucket_name": "cloudflare-sync-notes",
+        },
+    ],
+    "observability": {
+        "enabled": true,
+        "logs": {
+            "enabled": true,
+            "head_sampling_rate": 1,
+        },
+        "traces": {
+            "enabled": true,
+            "head_sampling_rate": 0.01,
+        },
+    },
+}

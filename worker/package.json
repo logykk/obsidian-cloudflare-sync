@@ -1,0 +1,27 @@
+{
+    "name": "cloudflare-sync-worker",
+    "private": true,
+    "version": "0.1.0",
+    "type": "module",
+    "description": "Cloudflare Worker, Durable Object, and R2 backend for Cloudflare Sync.",
+    "scripts": {
+        "dev": "wrangler dev",
+        "deploy": "wrangler deploy",
+        "check": "tsc -p tsconfig.json",
+        "types": "wrangler types",
+        "test": "vitest run",
+        "test:integration": "node --import tsx test/integration.ts"
+    },
+    "devDependencies": {
+        "@types/node": "24.10.13",
+        "pouchdb-adapter-http": "^9.0.0",
+        "pouchdb-adapter-memory": "^9.0.0",
+        "pouchdb-core": "^9.0.0",
+        "pouchdb-find": "^9.0.0",
+        "pouchdb-replication": "^9.0.0",
+        "tsx": "^4.21.0",
+        "typescript": "6.0.3",
+        "vitest": "^4.1.12",
+        "wrangler": "4.177.0"
+    }
+}

@@ -18,9 +18,24 @@ It focuses on a short setup flow and one clear status panel instead of exposing 
 
 ## Requirements
 
-The plug-in connects to a Cloudflare Worker backend that implements its small synchronisation API. Deploy that Worker separately and configure its HTTPS address in the plug-in.
+The plug-in connects to the Cloudflare Worker backend included in [`worker/`](worker/README.md). Deploy that Worker to your Cloudflare account and configure its HTTPS address in the plug-in.
 
 You need the deployed Worker URL, its Basic authentication username and password, a lowercase Vault name, and an encryption password. Use the same Vault name and encryption password on each device.
+
+## Deploy the Worker backend
+
+The complete Worker, Durable Object, and R2 backend is included in this repository under [`worker/`](worker/README.md).
+
+```sh
+cd worker
+npm install
+npx wrangler login
+npx wrangler r2 bucket create cloudflare-sync-notes
+npx wrangler secret put SYNC_PASSWORD
+npm run deploy
+```
+
+Wrangler prints the Worker URL. Use that URL, the username `sync`, the password stored in `SYNC_PASSWORD`, and a Vault name and encryption password in the plug-in connection form. See [`worker/README.md`](worker/README.md) for configuration details, local development, and the full deployment reference.
 
 ## Install
 
@@ -43,7 +58,7 @@ npm test
 npm run build
 ```
 
-`npm run build` produces `main.js` in the repository root.
+`npm run build` produces `main.js` in the repository root. The Worker has its own package and lockfile under `worker/`.
 
 ## Security and limitations
 
