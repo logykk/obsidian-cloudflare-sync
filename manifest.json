@@ -1,0 +1,9 @@
+{
+    "id": "cloudflare-sync",
+    "name": "Cloudflare Sync",
+    "version": "0.1.0",
+    "minAppVersion": "1.7.2",
+    "description": "Simple, automatic vault synchronisation using a Cloudflare Worker.",
+    "author": "Logykk",
+    "isDesktopOnly": false
+}

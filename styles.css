@@ -1,0 +1,133 @@
+.cfs-settings .cfs-lead {
+    color: var(--text-muted);
+    margin-bottom: 1.25rem;
+}
+
+.cfs-settings .cfs-card {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 10px;
+    background: var(--background-secondary);
+    padding: 16px;
+    margin: 12px 0 18px;
+}
+
+.cfs-status-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+    font-size: var(--font-ui-medium);
+}
+
+.cfs-status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--text-faint);
+    flex-shrink: 0;
+}
+
+.cfs-card.is-synced .cfs-status-dot {
+    background: var(--color-green);
+}
+
+.cfs-card.is-syncing .cfs-status-dot,
+.cfs-card.is-connecting .cfs-status-dot {
+    background: var(--color-blue);
+    animation: cfs-pulse 1.1s ease-in-out infinite;
+}
+
+.cfs-card.is-paused .cfs-status-dot {
+    background: var(--text-muted);
+}
+
+.cfs-card.is-error .cfs-status-dot {
+    background: var(--color-red);
+}
+
+.cfs-card.is-offline .cfs-status-dot {
+    background: var(--color-orange);
+}
+
+.cfs-meta {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    margin-top: 4px;
+}
+
+.cfs-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.cfs-error {
+    color: var(--text-error);
+    font-size: var(--font-ui-small);
+    margin-top: 8px;
+    white-space: pre-wrap;
+}
+
+.cfs-connect-button {
+    margin-top: 12px;
+}
+
+.cfs-connection-info {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.cfs-footnote {
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller);
+    margin-top: 22px;
+}
+
+.cfs-status-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+}
+
+.cfs-status-bar-icon {
+    display: inline-flex;
+    align-items: center;
+}
+
+.cfs-status-bar.is-spinning .cfs-status-bar-icon svg {
+    animation: cfs-spin 1.4s linear infinite;
+}
+
+.cfs-status-bar[data-sync-phase="error"] {
+    color: var(--text-error);
+}
+
+.cfs-status-bar[data-sync-phase="offline"] {
+    color: var(--color-orange);
+}
+
+@keyframes cfs-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes cfs-pulse {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.35;
+    }
+}
