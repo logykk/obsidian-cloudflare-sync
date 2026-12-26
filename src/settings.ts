@@ -1,7 +1,23 @@
-import { App, Modal, Notice, PluginSettingTab, Setting } from "obsidian";
+import {
+    App,
+    Modal,
+    Notice,
+    PluginSettingTab,
+    requireApiVersion,
+    Setting,
+    type SettingDefinitionControl,
+    type SettingDefinitionGroup,
+    type SettingDefinitionItem,
+    type SettingDefinitionRender,
+} from "obsidian";
 import type CloudflareSyncPlugin from "./main";
 import { isValidDatabaseName, normaliseServerUrl } from "./helpers";
 import type { ConnectionSettings, SyncStatusSnapshot } from "./types";
+
+type ConnectionField = keyof ConnectionSettings;
+
+const SYNC_LIMITS_TEXT =
+    "Files in this vault's configuration folder, .trash, and .git are excluded. Files larger than 10 MB are skipped.";
 
 function formatRelativeTime(timestamp: number): string {
     if (!timestamp) return "Not synced yet";
@@ -59,7 +75,9 @@ export class CloudflareSyncSettingTab extends PluginSettingTab {
     private syncButton: HTMLButtonElement | null = null;
     private pauseButton: HTMLButtonElement | null = null;
     private formError: HTMLElement | null = null;
-    private statusBarToggle: Setting | null = null;
+    private connectButton: HTMLButtonElement | null = null;
+    private formErrorText = "";
+    private draft: ConnectionSettings | null = null;
 
     constructor(
         app: App,
@@ -69,37 +87,352 @@ export class CloudflareSyncSettingTab extends PluginSettingTab {
     }
 
     override display(): void {
+        this.renderLegacy();
+    }
+
+    /** Rebuilds the settings view in both the declarative and legacy runtimes. */
+    refresh(): void {
+        if (this.supportsDeclarativeSettings()) this.updateDeclarative();
+        else this.renderLegacy();
+    }
+
+    /** Resets the connection form after disconnecting this device. */
+    resetForConnectionChange(): void {
+        this.draft = null;
+        this.formErrorText = "";
+        this.refresh();
+    }
+
+    private supportsDeclarativeSettings(): boolean {
+        return requireApiVersion("1.13.0") && typeof this.update === "function";
+    }
+
+    private updateDeclarative(): void {
+        if (requireApiVersion("1.13.0") && typeof this.update === "function") {
+            this.update();
+        }
+    }
+
+    private resetViewReferences(): void {
+        this.statusCard = null;
+        this.statusDot = null;
+        this.statusTitle = null;
+        this.statusDetail = null;
+        this.statusError = null;
+        this.syncButton = null;
+        this.pauseButton = null;
+        this.formError = null;
+        this.connectButton = null;
+    }
+
+    private currentDraft(): ConnectionSettings {
+        if (!this.draft) {
+            const existing = this.plugin.data.connection;
+            this.draft = existing
+                ? { ...existing }
+                : {
+                      serverUrl: "",
+                      username: "livesync",
+                      password: "",
+                      databaseName: "obsidian-sync",
+                      passphrase: "",
+                  };
+        }
+        return this.draft;
+    }
+
+    private isConnectionField(key: string): key is ConnectionField {
+        return (
+            key === "serverUrl" ||
+            key === "username" ||
+            key === "password" ||
+            key === "databaseName" ||
+            key === "passphrase"
+        );
+    }
+
+    private requireString(value: unknown, key: string): string {
+        if (typeof value !== "string") throw new TypeError(`Invalid value for ${key}.`);
+        return value;
+    }
+
+    override getControlValue(key: string): unknown {
+        if (key === "autoSync") return this.plugin.data.options.autoSync;
+        if (key === "showStatusBar") return this.plugin.data.options.showStatusBar;
+        if (this.isConnectionField(key)) return this.currentDraft()[key];
+        throw new Error(`Unknown setting: ${key}`);
+    }
+
+    override async setControlValue(key: string, value: unknown): Promise<void> {
+        switch (key) {
+            case "autoSync":
+                if (typeof value !== "boolean") throw new TypeError("Invalid value for autoSync.");
+                await this.plugin.setAutoSync(value, false);
+                return;
+            case "showStatusBar":
+                if (typeof value !== "boolean") throw new TypeError("Invalid value for showStatusBar.");
+                await this.plugin.setShowStatusBar(value);
+                return;
+            case "serverUrl":
+                this.currentDraft().serverUrl = this.requireString(value, key).trim();
+                return;
+            case "username":
+                this.currentDraft().username = this.requireString(value, key).trim();
+                return;
+            case "password":
+                this.currentDraft().password = this.requireString(value, key);
+                return;
+            case "databaseName":
+                this.currentDraft().databaseName = this.requireString(value, key).trim().toLowerCase();
+                return;
+            case "passphrase":
+                this.currentDraft().passphrase = this.requireString(value, key);
+                return;
+            default:
+                throw new Error(`Unknown setting: ${key}`);
+        }
+    }
+
+    override getSettingDefinitions(): SettingDefinitionItem[] {
+        this.resetViewReferences();
+        const connection = this.plugin.data.connection;
+        const definitions: SettingDefinitionItem[] = connection
+            ? this.createConnectedDefinitions(connection)
+            : this.createConnectionDefinitions();
+        definitions.push(this.createLimitsDefinition());
+        return definitions;
+    }
+
+    private createTextRow(
+        name: string,
+        desc: string,
+        className: string,
+        text: string,
+        searchable = true
+    ): SettingDefinitionRender {
+        return {
+            name,
+            desc,
+            ...(searchable ? {} : { searchable: false }),
+            render: (setting) => {
+                setting.settingEl.empty();
+                setting.settingEl.addClass("cfs-custom-row");
+                setting.settingEl.createEl("p", { cls: className, text });
+            },
+        };
+    }
+
+    private createLimitsDefinition(): SettingDefinitionRender {
+        return this.createTextRow("Sync limits", SYNC_LIMITS_TEXT, "cfs-footnote", SYNC_LIMITS_TEXT, false);
+    }
+
+    private createPasswordDefinition(
+        name: string,
+        desc: string | undefined,
+        field: "password" | "passphrase"
+    ): SettingDefinitionRender {
+        return {
+            name,
+            ...(desc ? { desc } : {}),
+            render: (setting) => {
+                setting.addText((text) => {
+                    text.inputEl.type = "password";
+                    text.setPlaceholder(name);
+                    text.setValue(this.currentDraft()[field]).onChange((value) => {
+                        this.currentDraft()[field] = value;
+                    });
+                });
+            },
+        };
+    }
+
+    private createConnectionDefinitions(): SettingDefinitionItem[] {
+        const workerUrl: SettingDefinitionControl = {
+            name: "Worker URL",
+            desc: "The HTTPS address of your deployed Cloudflare Worker.",
+            control: {
+                type: "text",
+                key: "serverUrl",
+                placeholder: "https://livesync.example.workers.dev",
+            },
+        };
+        const username: SettingDefinitionControl = {
+            name: "Username",
+            control: { type: "text", key: "username" },
+        };
+        const vaultName: SettingDefinitionControl = {
+            name: "Vault name",
+            desc: "Use the same lowercase name on each device to synchronise this vault.",
+            control: { type: "text", key: "databaseName" },
+        };
+        const workerPassword = this.createPasswordDefinition(
+            "Worker password",
+            "The password configured as SYNC_PASSWORD on your Worker.",
+            "password"
+        );
+        const encryptionPassword = this.createPasswordDefinition(
+            "Encryption password",
+            "Required. Use the same password on every device. Keep it somewhere safe.",
+            "passphrase"
+        );
+        const errorRow: SettingDefinitionRender = {
+            name: "Connection error",
+            desc: this.formErrorText,
+            searchable: false,
+            visible: () => this.formErrorText.length > 0,
+            render: (setting) => {
+                setting.settingEl.addClass("cfs-error-row");
+            },
+        };
+        const connectRow: SettingDefinitionRender = {
+            name: "Connect",
+            desc: "Validate these details and start syncing this vault.",
+            render: (setting) => {
+                setting.addButton((button) => {
+                    this.connectButton = button.buttonEl;
+                    button
+                        .setButtonText("Connect")
+                        .setCta()
+                        .onClick(() => {
+                            void this.attemptConnect();
+                        });
+                });
+            },
+        };
+
+        return [
+            this.createTextRow(
+                "Connect this vault",
+                "Connect this vault to your Cloudflare Worker. Your notes are encrypted on this device before upload.",
+                "cfs-lead",
+                "Connect this vault to your Cloudflare Worker. Your notes are encrypted on this device before upload."
+            ),
+            workerUrl,
+            username,
+            workerPassword,
+            vaultName,
+            encryptionPassword,
+            errorRow,
+            connectRow,
+        ];
+    }
+
+    private createConnectedDefinitions(connection: ConnectionSettings): SettingDefinitionItem[] {
+        const statusRow: SettingDefinitionRender = {
+            name: "Sync status",
+            desc: "Current synchronisation state for this vault.",
+            aliases: ["Sync now", "Pause sync", "Resume sync", "Cloudflare Sync"],
+            render: (setting) => {
+                setting.settingEl.empty();
+                setting.settingEl.addClass("cfs-custom-row");
+                this.buildStatusCard(setting.settingEl);
+            },
+        };
+        const automaticSync: SettingDefinitionControl = {
+            name: "Sync automatically",
+            desc: "Keep LiveSync-style continuous synchronisation active while Obsidian is open.",
+            control: { type: "toggle", key: "autoSync" },
+        };
+        const statusBar: SettingDefinitionControl = {
+            name: "Show status bar item",
+            desc: "Display the current sync state at the bottom of the Obsidian window.",
+            control: { type: "toggle", key: "showStatusBar" },
+        };
+        const accountRow: SettingDefinitionRender = {
+            name: "Connected account",
+            desc: `Account: ${connection.username}. Vault: ${connection.databaseName}.`,
+            render: (setting) => {
+                setting.settingEl.empty();
+                setting.settingEl.addClass("cfs-custom-row");
+                this.buildConnectionInfo(setting.settingEl, connection);
+            },
+        };
+        const disconnectRow: SettingDefinitionRender = {
+            name: "Disconnect this device",
+            desc: "Stops syncing on this device. Local notes and files on the server are kept.",
+            render: (setting) => {
+                setting.addButton((button) => {
+                    button.setButtonText("Disconnect");
+                    if (requireApiVersion("1.13.0") && typeof button.setDestructive === "function") {
+                        button.setDestructive();
+                    } else {
+                        button.buttonEl.classList.add("mod-warning");
+                    }
+                    button.onClick(() => this.openDisconnectConfirmation());
+                });
+            },
+        };
+        const connectionGroup: SettingDefinitionGroup = {
+            type: "group",
+            heading: "Connection",
+            items: [accountRow, disconnectRow],
+        };
+        return [statusRow, automaticSync, statusBar, connectionGroup];
+    }
+
+    private buildStatusCard(containerEl: HTMLElement): void {
+        this.statusCard = containerEl.createDiv({ cls: "cfs-card" });
+        const row = this.statusCard.createDiv({ cls: "cfs-status-row" });
+        this.statusDot = row.createSpan({ cls: "cfs-status-dot" });
+        this.statusTitle = row.createSpan({ cls: "cfs-status-title" });
+        this.statusDetail = this.statusCard.createDiv({ cls: "cfs-meta" });
+        this.statusError = this.statusCard.createDiv({ cls: "cfs-error" });
+        this.statusError.hide();
+        const actions = this.statusCard.createDiv({ cls: "cfs-actions" });
+        this.syncButton = actions.createEl("button", {
+            cls: "mod-cta",
+            text: "Sync now",
+        });
+        this.syncButton.addEventListener("click", () => void this.plugin.syncNow());
+        this.pauseButton = actions.createEl("button", { text: "Pause sync" });
+        this.pauseButton.addEventListener("click", () => {
+            void this.plugin.setAutoSync(!this.plugin.data.options.autoSync, false);
+        });
+        this.updateStatus(this.plugin.getStatus());
+    }
+
+    private buildConnectionInfo(containerEl: HTMLElement, connection: ConnectionSettings): void {
+        const info = containerEl.createDiv({ cls: "cfs-connection-info" });
+        info.createDiv({ text: `Account: ${connection.username}` });
+        info.createDiv({ text: `Vault: ${connection.databaseName}` });
+        info.createDiv({ text: `Worker: ${connection.serverUrl}` });
+    }
+
+    private openDisconnectConfirmation(): void {
+        new ConfirmModal(
+            this.app,
+            "Disconnect Cloudflare Sync?",
+            "This device will stop syncing. Your local vault files and the remote vault are kept.",
+            "Disconnect",
+            () => {
+                void this.plugin.disconnect();
+            }
+        ).open();
+    }
+
+    private renderLegacy(): void {
         const { containerEl } = this;
         containerEl.empty();
         containerEl.addClass("cfs-settings");
-        new Setting(containerEl).setName("Cloudflare Sync").setHeading();
+        this.resetViewReferences();
         const connection = this.plugin.data.connection;
         if (!connection) {
-            this.renderConnectionForm(containerEl);
+            this.renderLegacyConnectionForm(containerEl);
         } else {
-            this.renderConnectedView(containerEl, connection);
+            this.renderLegacyConnectedView(containerEl, connection);
         }
         containerEl.createEl("p", {
             cls: "cfs-footnote",
-            text: `Files in ${this.app.vault.configDir}, .trash, and .git are excluded. Files larger than 10 MB are skipped.`,
+            text: SYNC_LIMITS_TEXT,
         });
     }
 
-    private renderConnectionForm(containerEl: HTMLElement): void {
+    private renderLegacyConnectionForm(containerEl: HTMLElement): void {
         containerEl.createEl("p", {
             cls: "cfs-lead",
             text: "Connect this vault to your Cloudflare Worker. Your notes are encrypted on this device before upload.",
         });
-        const existing = this.plugin.data.connection;
-        const draft: ConnectionSettings = existing
-            ? { ...existing }
-            : {
-                  serverUrl: "",
-                  username: "livesync",
-                  password: "",
-                  databaseName: "obsidian-sync",
-                  passphrase: "",
-              };
+        const draft = this.currentDraft();
 
         new Setting(containerEl)
             .setName("Worker URL")
@@ -136,19 +469,81 @@ export class CloudflareSyncSettingTab extends PluginSettingTab {
             });
 
         this.formError = containerEl.createDiv({ cls: "cfs-error" });
-        this.formError.hide();
-        const connectButton = containerEl.createEl("button", {
+        if (this.formErrorText) {
+            this.formError.setText(this.formErrorText);
+        } else {
+            this.formError.hide();
+        }
+        this.connectButton = containerEl.createEl("button", {
             cls: "mod-cta cfs-connect-button",
             text: "Connect",
         });
-        connectButton.addEventListener("click", () => {
-            void this.attemptConnect(draft, connectButton);
+        this.connectButton.addEventListener("click", () => {
+            void this.attemptConnect();
         });
     }
 
-    private async attemptConnect(draft: ConnectionSettings, connectButton: HTMLButtonElement): Promise<void> {
+    private renderLegacyConnectedView(containerEl: HTMLElement, connection: ConnectionSettings): void {
+        this.buildStatusCard(containerEl);
+
+        new Setting(containerEl)
+            .setName("Sync automatically")
+            .setDesc("Keep LiveSync-style continuous synchronisation active while Obsidian is open.")
+            .addToggle((toggle) =>
+                toggle
+                    .setValue(this.plugin.data.options.autoSync)
+                    .onChange((value) => void this.plugin.setAutoSync(value, false))
+            );
+
+        new Setting(containerEl)
+            .setName("Show status bar item")
+            .setDesc("Display the current sync state at the bottom of the Obsidian window.")
+            .addToggle((toggle) =>
+                toggle
+                    .setValue(this.plugin.data.options.showStatusBar)
+                    .onChange((value) => void this.plugin.setShowStatusBar(value))
+            );
+
+        new Setting(containerEl).setName("Connection").setHeading();
+        this.buildConnectionInfo(containerEl, connection);
+
+        new Setting(containerEl)
+            .setName("Disconnect this device")
+            .setDesc("Stops syncing on this device. Local notes and files on the server are kept.")
+            .addButton((button) => {
+                button.setButtonText("Disconnect");
+                button.buttonEl.classList.add("mod-warning");
+                button.onClick(() => this.openDisconnectConfirmation());
+            });
+    }
+
+    private clearFormError(): void {
+        if (!this.formErrorText) return;
+        this.formErrorText = "";
+        if (this.supportsDeclarativeSettings()) this.updateDeclarative();
+        else this.formError?.hide();
+    }
+
+    private showFormError(message: string): void {
+        this.formErrorText = message;
+        if (this.supportsDeclarativeSettings()) {
+            this.updateDeclarative();
+            return;
+        }
         if (!this.formError) return;
-        this.formError.hide();
+        this.formError.setText(message);
+        this.formError.show();
+    }
+
+    private setConnectBusy(busy: boolean): void {
+        if (!this.connectButton) return;
+        this.connectButton.disabled = busy;
+        this.connectButton.setText(busy ? "Connecting…" : "Connect");
+    }
+
+    private async attemptConnect(): Promise<void> {
+        this.clearFormError();
+        const draft = this.currentDraft();
         let serverUrl: string;
         try {
             serverUrl = normaliseServerUrl(draft.serverUrl);
@@ -168,88 +563,16 @@ export class CloudflareSyncSettingTab extends PluginSettingTab {
             this.showFormError("Enter an encryption password.");
             return;
         }
-        connectButton.disabled = true;
-        connectButton.setText("Connecting…");
+        this.setConnectBusy(true);
         try {
             await this.plugin.connect({ ...draft, serverUrl });
             new Notice("Connected to Cloudflare Sync.");
-            this.display();
+            this.formErrorText = "";
+            this.refresh();
         } catch (error) {
             this.showFormError(error instanceof Error ? error.message : String(error));
-            connectButton.disabled = false;
-            connectButton.setText("Connect");
+            this.setConnectBusy(false);
         }
-    }
-
-    private showFormError(message: string): void {
-        if (!this.formError) return;
-        this.formError.setText(message);
-        this.formError.show();
-    }
-
-    private renderConnectedView(containerEl: HTMLElement, connection: ConnectionSettings): void {
-        this.statusCard = containerEl.createDiv({ cls: "cfs-card" });
-        const row = this.statusCard.createDiv({ cls: "cfs-status-row" });
-        this.statusDot = row.createSpan({ cls: "cfs-status-dot" });
-        this.statusTitle = row.createSpan({ cls: "cfs-status-title" });
-        this.statusDetail = this.statusCard.createDiv({ cls: "cfs-meta" });
-        this.statusError = this.statusCard.createDiv({ cls: "cfs-error" });
-        this.statusError.hide();
-        const actions = this.statusCard.createDiv({ cls: "cfs-actions" });
-        this.syncButton = actions.createEl("button", {
-            cls: "mod-cta",
-            text: "Sync now",
-        });
-        this.syncButton.addEventListener("click", () => void this.plugin.syncNow());
-        this.pauseButton = actions.createEl("button", { text: "Pause sync" });
-        this.pauseButton.addEventListener("click", () => {
-            void this.plugin.setAutoSync(!this.plugin.data.options.autoSync);
-        });
-
-        new Setting(containerEl)
-            .setName("Sync automatically")
-            .setDesc("Keep LiveSync-style continuous synchronisation active while Obsidian is open.")
-            .addToggle((toggle) =>
-                toggle
-                    .setValue(this.plugin.data.options.autoSync)
-                    .onChange((value) => void this.plugin.setAutoSync(value))
-            );
-
-        this.statusBarToggle = new Setting(containerEl)
-            .setName("Show status bar item")
-            .setDesc("Display the current sync state at the bottom of the Obsidian window.")
-            .addToggle((toggle) =>
-                toggle
-                    .setValue(this.plugin.data.options.showStatusBar)
-                    .onChange((value) => void this.plugin.setShowStatusBar(value))
-            );
-
-        new Setting(containerEl).setName("Connection").setHeading();
-        const info = containerEl.createDiv({ cls: "cfs-connection-info" });
-        info.createDiv({ text: `Account: ${connection.username}` });
-        info.createDiv({ text: `Vault: ${connection.databaseName}` });
-        info.createDiv({ text: `Worker: ${connection.serverUrl}` });
-
-        new Setting(containerEl)
-            .setName("Disconnect this device")
-            .setDesc("Stops syncing on this device. Local notes and files on the server are kept.")
-            .addButton((button) =>
-                button
-                    .setButtonText("Disconnect")
-                    .setWarning()
-                    .onClick(() => {
-                        new ConfirmModal(
-                            this.app,
-                            "Disconnect Cloudflare Sync?",
-                            "This device will stop syncing. Your local vault files and the remote vault are kept.",
-                            "Disconnect",
-                            () => {
-                                void this.plugin.disconnect();
-                            }
-                        ).open();
-                    })
-            );
-        this.updateStatus(this.plugin.getStatus());
     }
 
     updateStatus(status: SyncStatusSnapshot): void {
@@ -270,7 +593,6 @@ export class CloudflareSyncSettingTab extends PluginSettingTab {
             const paused = !this.plugin.data.options.autoSync;
             this.pauseButton.setText(paused ? "Resume sync" : "Pause sync");
         }
-        if (this.statusBarToggle) this.statusBarToggle.settingEl.toggle(this.plugin.data.options.showStatusBar);
 
         const labels: Record<SyncStatusSnapshot["phase"], string> = {
             unconfigured: "Not connected",

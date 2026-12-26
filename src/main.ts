@@ -167,12 +167,13 @@ export default class CloudflareSyncPlugin extends Plugin {
         this.data.connection = null;
         this.data.syncState = { since: 0, files: {}, deviceId: createDeviceId() };
         await this.saveData(this.data);
-        this.settingsTab?.display();
+        this.settingsTab?.resetForConnectionChange();
     }
 
-    async setAutoSync(enabled: boolean): Promise<void> {
+    async setAutoSync(enabled: boolean, refreshSettings = true): Promise<void> {
         await this.engine?.setAutoSync(enabled);
-        this.settingsTab?.display();
+        if (refreshSettings) this.settingsTab?.refresh();
+        else this.settingsTab?.updateStatus(this.getStatus());
     }
 
     async setShowStatusBar(enabled: boolean): Promise<void> {

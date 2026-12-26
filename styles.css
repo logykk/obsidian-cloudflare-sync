@@ -3,6 +3,16 @@
     margin-bottom: 1.25rem;
 }
 
+.cfs-settings .setting-item.cfs-custom-row {
+    display: block;
+    padding: 0;
+    border: 0;
+}
+
+.cfs-settings .cfs-error-row .setting-item-description {
+    color: var(--text-error);
+}
+
 .cfs-settings .cfs-card {
     border: 1px solid var(--background-modifier-border);
     border-radius: 10px;

@@ -438,12 +438,12 @@ export class VaultDatabase extends DurableObject<Env> {
             const finish = () => {
                 if (settled) return;
                 settled = true;
-                clearTimeout(timer);
+                self.clearTimeout(timer);
                 this.waiters.delete(wake);
                 resolve();
             };
             const wake = () => finish();
-            const timer = setTimeout(finish, timeoutMs);
+            const timer = self.setTimeout(finish, timeoutMs);
             this.waiters.add(wake);
         });
     }

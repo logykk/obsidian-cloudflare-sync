@@ -1,3 +1,4 @@
+import { requestUrl, type RequestUrlResponse } from "obsidian";
 import { isRecord, utf8ToBase64 } from "./helpers";
 
 export interface DatabaseInfo {
@@ -39,6 +40,16 @@ export class CloudflareSyncError extends Error {
     }
 }
 
+interface RequestOptions {
+    method?: string;
+    body?: string;
+    signal?: AbortSignal;
+}
+
+function abortError(): DOMException {
+    return new DOMException("The operation was aborted.", "AbortError");
+}
+
 export class CloudflareClient {
     private readonly serverUrl: string;
     private readonly databaseUrl: string;
@@ -54,15 +65,26 @@ export class CloudflareClient {
         return {
             Authorization: this.authorization,
             Accept: "application/json",
+            "Cache-Control": "no-cache",
             ...extra,
         };
     }
 
-    private async parseError(response: Response): Promise<CloudflareSyncError> {
+    private parseJson(response: RequestUrlResponse): unknown {
+        let body: unknown;
+        try {
+            body = JSON.parse(response.text);
+        } catch {
+            throw new CloudflareSyncError("Cloudflare returned an invalid JSON response.");
+        }
+        return body;
+    }
+
+    private async parseError(response: RequestUrlResponse): Promise<CloudflareSyncError> {
         let error = "request_failed";
         let reason = `Cloudflare returned HTTP ${response.status}.`;
         try {
-            const body = await response.json();
+            const body: unknown = JSON.parse(response.text);
             if (isRecord(body)) {
                 if (typeof body.error === "string") error = body.error;
                 if (typeof body.reason === "string") reason = body.reason;
@@ -75,14 +97,39 @@ export class CloudflareClient {
         return new CloudflareSyncError(reason, response.status, error);
     }
 
-    private async request(url: string, init: RequestInit = {}): Promise<Response> {
-        let response: Response;
+    private async request(url: string, options: RequestOptions = {}): Promise<RequestUrlResponse> {
+        const { signal } = options;
+        if (signal?.aborted) throw abortError();
+        let response: RequestUrlResponse;
         try {
-            response = await fetch(url, {
-                ...init,
-                headers: this.headers(init.body ? { "Content-Type": "application/json" } : {}),
-                cache: "no-store",
+            const pending = requestUrl({
+                url,
+                method: options.method ?? "GET",
+                headers: this.headers(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+                ...(options.body !== undefined ? { body: options.body, contentType: "application/json" } : {}),
+                throw: false,
             });
+            if (!signal) {
+                response = await pending;
+            } else {
+                response = await new Promise<RequestUrlResponse>((resolve, reject) => {
+                    const onAbort = () => {
+                        signal.removeEventListener("abort", onAbort);
+                        reject(abortError());
+                    };
+                    signal.addEventListener("abort", onAbort, { once: true });
+                    pending.then(
+                        (value) => {
+                            signal.removeEventListener("abort", onAbort);
+                            resolve(value);
+                        },
+                        (error: unknown) => {
+                            signal.removeEventListener("abort", onAbort);
+                            reject(error instanceof Error ? error : new Error(String(error)));
+                        }
+                    );
+                });
+            }
         } catch (error) {
             if (error instanceof DOMException && error.name === "AbortError") throw error;
             throw new CloudflareSyncError(
@@ -91,7 +138,7 @@ export class CloudflareClient {
                 "network"
             );
         }
-        if (!response.ok) throw await this.parseError(response);
+        if (response.status < 200 || response.status >= 300) throw await this.parseError(response);
         return response;
     }
 
@@ -116,7 +163,7 @@ export class CloudflareClient {
 
     async getInfo(): Promise<DatabaseInfo> {
         const response = await this.request(this.databaseUrl);
-        const body = await response.json();
+        const body = this.parseJson(response);
         if (!isRecord(body)) throw new CloudflareSyncError("Cloudflare returned invalid vault information.");
         return {
             db_name: typeof body.db_name === "string" ? body.db_name : "",
@@ -128,7 +175,7 @@ export class CloudflareClient {
     async getDocument(id: string): Promise<Record<string, unknown> | null> {
         try {
             const response = await this.request(`${this.databaseUrl}/${encodeURIComponent(id)}`);
-            const body = await response.json();
+            const body = this.parseJson(response);
             return isRecord(body) ? body : null;
         } catch (error) {
             if (error instanceof CloudflareSyncError && error.status === 404) return null;
@@ -143,7 +190,7 @@ export class CloudflareClient {
             method: "PUT",
             body: JSON.stringify(document),
         });
-        const body = await response.json();
+        const body = this.parseJson(response);
         if (!isRecord(body) || typeof body.rev !== "string") {
             throw new CloudflareSyncError("Cloudflare did not return a revision.");
         }
@@ -155,7 +202,7 @@ export class CloudflareClient {
             method: "POST",
             body: JSON.stringify({ docs: documents, new_edits: true }),
         });
-        const body = await response.json();
+        const body = this.parseJson(response);
         if (!Array.isArray(body)) throw new CloudflareSyncError("Cloudflare returned an invalid save response.");
         return body.map((entry) => {
             if (!isRecord(entry))
@@ -197,7 +244,7 @@ export class CloudflareClient {
         const response = await this.request(`${this.databaseUrl}/_changes?${parameters.toString()}`, {
             signal: options.signal,
         });
-        const body = await response.json();
+        const body = this.parseJson(response);
         if (!isRecord(body) || !Array.isArray(body.results)) {
             throw new CloudflareSyncError("Cloudflare returned an invalid changes response.");
         }

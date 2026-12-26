@@ -66,4 +66,8 @@ The Worker password and encryption password are stored in `.obsidian/plugins/clo
 
 File contents are encrypted with AES-256-GCM before upload. The Worker URL, account username, and sync timings remain visible to the Cloudflare service. The current version skips files larger than 10 MB and does not synchronise Obsidian configuration, plugins, themes, or snippets.
 
+### Vault file enumeration
+
+Cloudflare Sync lists every file path in the Vault with Obsidian's `Vault.getFiles()` API. This is required to discover new files, detect local changes, and notice deletions. The plug-in skips the Obsidian configuration folder, `.trash`, `.git`, and files larger than 10 MB. It reads file contents only for the remaining files, encrypts them on the device, and never sends encryption passwords or plaintext note contents to Cloudflare.
+
 This plug-in is not affiliated with Obsidian or Cloudflare.
